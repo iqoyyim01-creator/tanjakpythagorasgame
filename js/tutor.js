@@ -12,12 +12,17 @@
    tutor3, tutor4, tutor7, tutor8 berukuran penuh (karakter + papan info + kaki utuh): lebih besar, tanpa penutup kaki.
    Ubah FLOW di bawah bila ingin mengatur ulang.
    Video diputar ulang setiap kali pengguna masuk/kembali ke layar tersebut (mis. lewat tombol Kembali). Tombol "Lewati" tersedia.
+
+   FOOT: video biasa (tutor1, 2, 5, 6) punya semak penutup kaki di bagian bawah bingkai.
+   FOOT memotong bagian bawah itu (pecahan tinggi video). Naikkan bila masih ada hijau, turunkan bila badan terpotong
+   terlalu banyak. Isi 0 untuk tidak memotong.
    ========================================================= */
 (function () {
   'use strict';
   const BASE = 'assets/video/tutor/';
   const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 5, 7, 6], 'profil-guru': [4, 5, 7, 6] };
   const WIDE = { 3: 1, 4: 1, 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
+  const FOOT = 0.10;                                                  // bagian bawah video biasa yang dibuang (semak penutup kaki)
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
   let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, curN = 1, deb = 0, last = null;
@@ -96,7 +101,10 @@
       if (best) {
         box.style.setProperty('--w', Math.round(w) + 'px');
         box.style.width = Math.round(w) + 'px'; box.style.aspectRatio = String(ratio); box.classList.toggle('wide', wide);
-        box.style.left = Math.round(best.x) + 'px'; box.style.top = Math.round(best.y) + 'px';
+        /* video biasa: potong semak di bawah (clip-path), lalu turunkan kotak sebesar potongan itu
+           supaya batas potongan tepat di garis tanah (tepi bawah layar atau tepi atas tombol di bawahnya) */
+        box.style.left = Math.round(best.x) + 'px'; box.style.top = Math.round(best.y + (wide ? 0 : FOOT * h)) + 'px';
+        if (vid) vid.style.clipPath = wide || !FOOT ? '' : 'inset(0 0 ' + (FOOT * 100) + '% 0)';
         const bt = box.querySelector('button');
         if (bt) {
           if (wide) { bt.style.left = '6px'; bt.style.top = '-30px'; }
