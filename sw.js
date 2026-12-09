@@ -11,7 +11,7 @@
    - Pesan {type:'CACHE_ALL', urls:[...]} dari halaman = unduh semua aset untuk offline.
    Naikkan VERSION setiap kali kode/aset berubah agar cache lama diganti.
    ========================================================= */
-const VERSION = 'pp-v97';
+const VERSION = 'pp-v98';
 /* Gudang unduhan offline (gambar, suara, video, PDF, pustaka, huruf). TIDAK dihapus saat VERSION naik,
    jadi siswa tidak perlu mengunduh ulang setiap kali aplikasi diperbarui. */
 const MEDIA = 'pp-media';
@@ -30,7 +30,7 @@ self.addEventListener('install', e => {
     let list = CORE.slice(), refresh = [];
     try { const r = await fetch('pp-assets.json', { cache: 'no-store' }); const j = await r.json(); list = (j.core || list).concat('pp-assets.json'); refresh = j.refresh || []; } catch (x) { }
     await Promise.allSettled(list.map(async u => (await storeFor(u)).add(new Request(u, { cache: 'reload' }))));
-    /* Gambar/suara yang DIGANTI dengan nama berkas yang sama: buang salinan lama di gudang media lalu unduh versi baru.
+    /* Gambar/suara/video yang DIGANTI dengan nama berkas yang sama: buang salinan lama di gudang media lalu unduh versi baru.
        Daftarnya ada di pp-assets.json → "refresh". Tambahkan nama berkas ke daftar itu + naikkan VERSION setiap mengganti aset. */
     const media = await caches.open(MEDIA);
     await Promise.allSettled(refresh.map(async u => { await media.delete(u, OPT); await media.add(new Request(u, { cache: 'reload' })); }));
