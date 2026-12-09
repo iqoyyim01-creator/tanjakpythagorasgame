@@ -25,7 +25,7 @@
   #ppTutor{--w:260px;position:fixed;left:0;top:0;z-index:80;width:var(--w);aspect-ratio:16/9;pointer-events:none;opacity:0;transition:opacity .35s ease;}
   #ppTutor.on{opacity:1}
   /* pagar semak di depan karakter: menutup tepi bawah video agar kaki yang terpotong tidak kelihatan */
-  #ppTutor::after{content:"";position:absolute;left:8%;right:8%;bottom:0;height:15%;z-index:2;pointer-events:none;background:url(assets/img/bush_b.png) repeat-x left bottom/auto 100%;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  #ppTutor::after{content:"";position:absolute;left:0;right:6%;bottom:0;height:10%;z-index:2;pointer-events:none;background:url(assets/img/bush_b.png) repeat-x left bottom/auto 100%;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
   #ppTutor video{width:100%;height:100%;object-fit:contain;display:block;background:transparent;pointer-events:none}
   #ppTutor button{z-index:3;position:absolute;left:61%;top:6px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
   #ppTutor button:hover{background:rgba(40,28,16,.9)}
@@ -71,15 +71,15 @@
     const W = window.innerWidth, H = window.innerHeight, ob = obstacles(W, H), G = 6;
     const wMax = Math.max(190, Math.min(0.26 * W, 0.46 * H, 360));
     for (let w = wMax; w >= 130; w *= 0.88) {
-      const h = w * 9 / 16, zl = 0.08 * w, zr = 0.92 * w;           // zona karakter = bagian tengah kotak
-      const xs = [-zl];
-      for (let k = 1; k <= 8; k++) xs.push(-zl + k * 0.25 * w);        // geser ke kanan
-      xs.push(W - zr);                                                 // tepi kanan
-      for (let k = 1; k <= 4; k++) xs.push(W - zr - k * 0.25 * w);
+      const h = w * 9 / 16, zl = 0.22 * w, zr = 0.70 * w;           // zona karakter = bagian tengah kotak
+      const xs = [0];                                                  // utama: mentok tepi kiri layar
+      for (let k = 1; k <= 8; k++) xs.push(k * 0.25 * w);              // cadangan: geser ke kanan
+      xs.push(W - w);                                                  // cadangan: mentok tepi kanan
+      for (let k = 1; k <= 4; k++) xs.push(W - w - k * 0.25 * w);
       const free = (x, y) => !ob.some(o => !(x + zr + G <= o.l || x + zl - G >= o.r || y + h + G <= o.t || y - G >= o.b));
       let best = null;                                                 // pilih yang paling bawah (berdiri di tanah), lalu paling kiri
       for (const x of xs) {
-        if (x + zr > W + 1 || x + zl < -1) continue;
+        if (x < -1 || x + w > W + 1) continue;
         const ys = [H - h];
         ob.forEach(o => { if (o.r > x + zl - G && o.l < x + zr + G) { ys.push(o.t - h - G - 1); ys.push(o.b + G + 1); } });
         for (const y of ys) {
