@@ -9,7 +9,7 @@
      SISWA (profil siswa)            → tutor8 (Lengkapi Data Diri) → tutor5 (pilih server) → tutor7 (Kode Ruangan) → tutor6 (Simpan & Lanjutkan)
      GURU  (profil guru)             → tutor4 (isi data diri) → tutor5 → tutor7 → tutor6
    tutor4 khusus guru (isinya sama dengan tutor8 yang khusus siswa).
-   tutor7 & tutor8 berukuran penuh (karakter + papan info), jadi lebih besar dan tanpa semak penutup kaki.
+   tutor3, tutor4, tutor7, tutor8 berukuran penuh (karakter + papan info + kaki utuh): lebih besar, tanpa penutup kaki.
    Ubah FLOW di bawah bila ingin mengatur ulang.
    Video diputar ulang setiap kali pengguna masuk/kembali ke layar tersebut (mis. lewat tombol Kembali). Tombol "Lewati" tersedia.
    ========================================================= */
@@ -17,7 +17,7 @@
   'use strict';
   const BASE = 'assets/video/tutor/';
   const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 5, 7, 6], 'profil-guru': [4, 5, 7, 6] };
-  const WIDE = { 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
+  const WIDE = { 3: 1, 4: 1, 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
   let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, curN = 1, deb = 0, last = null;
@@ -28,9 +28,7 @@
   const css = `
   #ppTutor{--w:260px;position:fixed;left:0;top:0;z-index:80;width:var(--w);aspect-ratio:16/9;pointer-events:none;opacity:0;transition:opacity .35s ease;}
   #ppTutor.on{opacity:1}
-  /* pagar semak di depan karakter: menutup tepi bawah video agar kaki yang terpotong tidak kelihatan */
-  #ppTutor::after{content:"";position:absolute;left:0;right:6%;bottom:0;height:10%;z-index:2;pointer-events:none;background:url(assets/img/bush_b.png) repeat-x left bottom/auto 100%;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
-  #ppTutor.wide::after{display:none}
+  #a11yRead{z-index:90!important}   /* tombol suara tetap di atas video, jadi tidak pernah tertutup */
   #ppTutor video{width:100%;height:100%;object-fit:contain;display:block;background:transparent;pointer-events:none}
   #ppTutor button{z-index:3;position:absolute;left:61%;top:6px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
   #ppTutor button:hover{background:rgba(40,28,16,.9)}
@@ -63,6 +61,7 @@
     const out = [];
     document.querySelectorAll(OBST).forEach(el => {
       if (box && (el === box || box.contains(el))) return;
+      if (el.id === 'a11yRead') return;               // tombol ini sudah di atas video (z-index), aman
       const r = el.getBoundingClientRect();
       if (r.width < 3 || r.height < 3 || r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H) return;
       const cs = getComputedStyle(el);
