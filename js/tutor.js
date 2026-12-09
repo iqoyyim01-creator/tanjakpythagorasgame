@@ -3,26 +3,36 @@
    Tampil mengambang di pojok kiri bawah, tidak menerima klik
    (pointer-events: none) sehingga tidak menutupi / mengganggu tombol aplikasi.
 
-   URUTAN VIDEO (sesuai urutan unggah):
-     tutor1 → layar pembuka (splash)
-     tutor2, tutor3 → jendela "Masuk sebagai… Guru / Siswa"
-     tutor4, tutor5, tutor6 → halaman isi nama / pendaftaran (profil siswa & guru)
+   URUTAN VIDEO:
+     tutor1 lalu tutor2 (berurutan)  → layar pembuka (splash)
+     tutor3                          → jendela "Masuk sebagai… Guru / Siswa"
+     SISWA (profil siswa)            → tutor8 (Lengkapi Data Diri) → tutor5 (pilih server) → tutor7 (Kode Ruangan) → tutor6 (Simpan & Lanjutkan)
+     GURU  (profil guru)             → tutor4 (isi data diri) → tutor5 → tutor7 → tutor6
+   tutor4 khusus guru (isinya sama dengan tutor8 yang khusus siswa).
+   tutor7 & tutor8 berukuran penuh (karakter + papan info), jadi lebih besar dan tanpa semak penutup kaki.
    Ubah FLOW di bawah bila ingin mengatur ulang.
-   Tiap kelompok diputar sekali per pemuatan halaman. Tombol "Lewati" tersedia.
+   Video diputar ulang setiap kali pengguna masuk/kembali ke layar tersebut (mis. lewat tombol Kembali). Tombol "Lewati" tersedia.
    ========================================================= */
 (function () {
   'use strict';
   const BASE = 'assets/video/tutor/';
-  const FLOW = { splash: [1], role: [2, 3], profil: [4, 5, 6] };
+  const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 5, 7, 6], 'profil-guru': [4, 5, 7, 6] };
+  const WIDE = { 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
-  let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, deb = 0, last = null;
+  let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, curN = 1, deb = 0, last = null;
 
+  /* Ukuran kecil & menyesuaikan layar: lebar kotak 190–360px (maks 26% lebar / 46% tinggi layar).
+     Karakter di dalam video ada di tengah-kiri bingkai, jadi kotak digeser sedikit ke kiri agar karakter menempel di tepi.
+     Di luar layar pembuka, kotak naik di atas dock bawah supaya tidak menutupi menu. */
   const css = `
-  #ppTutor{position:fixed;left:0;bottom:env(safe-area-inset-bottom,0px);z-index:80;width:min(100vw,calc(62vh*16/9),600px);aspect-ratio:16/9;pointer-events:none;opacity:0;transition:opacity .35s ease;}
+  #ppTutor{--w:260px;position:fixed;left:0;top:0;z-index:80;width:var(--w);aspect-ratio:16/9;pointer-events:none;opacity:0;transition:opacity .35s ease;}
   #ppTutor.on{opacity:1}
+  /* pagar semak di depan karakter: menutup tepi bawah video agar kaki yang terpotong tidak kelihatan */
+  #ppTutor::after{content:"";position:absolute;left:0;right:6%;bottom:0;height:10%;z-index:2;pointer-events:none;background:url(assets/img/bush_b.png) repeat-x left bottom/auto 100%;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  #ppTutor.wide::after{display:none}
   #ppTutor video{width:100%;height:100%;object-fit:contain;display:block;background:transparent;pointer-events:none}
-  #ppTutor button{position:absolute;left:8px;top:8px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
+  #ppTutor button{z-index:3;position:absolute;left:61%;top:6px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
   #ppTutor button:hover{background:rgba(40,28,16,.9)}
   @media print{#ppTutor{display:none!important}}`;
 
@@ -36,12 +46,67 @@
     b.onclick = () => stop();
     box.append(vid, b); document.body.appendChild(box);
     vid.addEventListener('ended', next);
-    vid.addEventListener('error', next);
+    vid.addEventListener('error', () => { try { console.warn('PPTutor: video gagal dimuat →', vid.currentSrc || vid.src); } catch (e) { } next(); });
     vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } });
     vid.addEventListener('pause', () => duck(false));
     document.addEventListener('visibilitychange', () => { if (document.hidden) vid.pause(); else if (box.classList.contains('on')) vid.play().catch(() => { }); });
     const unlock = () => { if (needUnmute && vid && !vid.paused) { vid.muted = false; needUnmute = false; duck(true); } };
     ['pointerdown', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, unlock, { passive: true }));
+  }
+
+
+  /* Cari tempat kosong: video hanya tampil di area yang TIDAK ada tombol/kolom isian/kartu/menu.
+     Coba ukuran besar dulu (maks 360px), lalu mengecil sampai 130px. Posisi: sudut kiri dulu, lalu kanan,
+     lalu "berdiri" di atas tombol/menu yang ada. Kalau tidak ada tempat kosong, video tidak ditampilkan. */
+  const OBST = '#hud,#dock,.sp-main,.sp-hello,.modal-card,.panel,button,input,select,textarea,a[href],label,[data-go]';
+  function obstacles(W, H) {
+    const out = [];
+    document.querySelectorAll(OBST).forEach(el => {
+      if (box && (el === box || box.contains(el))) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 3 || r.height < 3 || r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H) return;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.05) return;
+      out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+    });
+    return out;
+  }
+  function place(n) {
+    if (!box) return false;
+    const wide = !!WIDE[n], ratio = wide ? RATIO_WIDE : 16 / 9;
+    const W = window.innerWidth, H = window.innerHeight, ob = obstacles(W, H), G = 6;
+    const wMax = wide ? Math.max(220, Math.min(0.36 * W, 0.62 * H * ratio, 520)) : Math.max(190, Math.min(0.26 * W, 0.46 * H, 360));
+    for (let w = wMax; w >= (wide ? 200 : 130); w *= 0.88) {
+      const h = w / ratio, zl = wide ? 0 : 0.22 * w, zr = wide ? w : 0.70 * w;   // zona uji: video penuh = seluruh kotak; video biasa = tempat karakter berdiri
+      const up = wide ? 34 : 0;                                        // ruang untuk tombol Lewati di atas kotak
+      const xs = [0];                                                  // utama: mentok tepi kiri layar
+      for (let k = 1; k <= 8; k++) xs.push(k * 0.25 * w);              // cadangan: geser ke kanan
+      xs.push(W - w);                                                  // cadangan: mentok tepi kanan
+      for (let k = 1; k <= 4; k++) xs.push(W - w - k * 0.25 * w);
+      const free = (x, y) => !ob.some(o => !(x + zr + G <= o.l || x + zl - G >= o.r || y + h + G <= o.t || y - up - G >= o.b));
+      let best = null;                                                 // pilih yang paling bawah (berdiri di tanah), lalu paling kiri
+      for (const x of xs) {
+        if (x < -1 || x + w > W + 1) continue;
+        const ys = [H - h];
+        ob.forEach(o => { if (o.r > x + zl - G && o.l < x + zr + G) { ys.push(o.t - h - G - 1); ys.push(o.b + G + 1); } });
+        for (const y of ys) {
+          if (y - up < 0 || y + h > H + 1) continue;
+          if (free(x, y) && (!best || y > best.y + 0.5)) best = { x, y };
+        }
+      }
+      if (best) {
+        box.style.setProperty('--w', Math.round(w) + 'px');
+        box.style.width = Math.round(w) + 'px'; box.style.aspectRatio = String(ratio); box.classList.toggle('wide', wide);
+        box.style.left = Math.round(best.x) + 'px'; box.style.top = Math.round(best.y) + 'px';
+        const bt = box.querySelector('button');
+        if (bt) {
+          if (wide) { bt.style.left = '6px'; bt.style.top = '-30px'; }
+          else { bt.style.left = Math.max(zl, Math.min(0.61 * w, W - best.x - 88)) + 'px'; bt.style.top = '6px'; }
+        }
+        return true;
+      }
+    }
+    return false;
   }
 
   /* kecilkan musik latar selama guru bicara (memakai mekanisme duck yang sama dengan PPVideo) */
@@ -64,9 +129,12 @@
     if (p && p.catch) p.catch(() => { if (g !== gen) return; vid.muted = true; needUnmute = true; vid.play().catch(() => { }); });
   }
   function next() {
-    if (!queue.length) return stop();
-    const n = queue.shift();
-    vid.src = src(n); box.classList.add('on'); play();
+    while (queue.length) {
+      const n = queue.shift();
+      if (!place(n)) continue;                       // tidak muat di layar ini → lewati, lanjut video berikutnya
+      curN = n; vid.src = src(n); box.classList.add('on'); play(); return;
+    }
+    stop();
   }
   function stop() {
     gen++; queue = [];
@@ -75,8 +143,9 @@
     try { vid.pause(); } catch (e) { }
   }
   function start(name) {
-    if (!alphaOk || !FLOW[name] || played[name]) return;
-    played[name] = true; build(); gen++;
+    if (!alphaOk || !FLOW[name]) return;
+    build(); if (!FLOW[name].some(n => place(n))) return;            // tidak ada tempat kosong → jangan tampil
+    gen++;
     queue = FLOW[name].slice(); next();
   }
 
@@ -85,7 +154,7 @@
     if (document.querySelector('#modal:not([hidden]) .login-pilih')) return 'role';
     const s = document.body.dataset.screen;
     if (s === 'splash') return 'splash';
-    if ((s === 'profil' || s === 'profil-guru') && !(window.PP && PP.registered && PP.registered())) return 'profil';
+    if ((s === 'profil' || s === 'profil-guru') && !(window.PP && PP.registered && PP.registered())) return s === 'profil' ? 'profil-siswa' : 'profil-guru';
     return null;
   }
   function check() {
@@ -104,6 +173,7 @@
     mo.observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
     const m = document.getElementById('modal');
     if (m) mo.observe(m, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+    let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (box && box.classList.contains('on') && !place(curN)) stop(); }, 200); });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
