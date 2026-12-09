@@ -32,6 +32,9 @@
   #ppTutor video{width:100%;height:100%;object-fit:contain;display:block;background:transparent;pointer-events:none}
   #ppTutor button{z-index:3;position:absolute;left:61%;top:6px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
   #ppTutor button:hover{background:rgba(40,28,16,.9)}
+  #ppTutor .snd{position:absolute;left:6px;top:-34px;pointer-events:none;border-radius:999px;padding:6px 12px;font:800 12px/1 Nunito,system-ui,sans-serif;color:#4a2d0a;background:#ffd84d;box-shadow:0 2px 0 #b8860b,0 4px 10px rgba(0,0,0,.25);white-space:nowrap;display:none;animation:ppSnd 1.1s ease-in-out infinite}
+  #ppTutor.mute .snd{display:block}
+  @keyframes ppSnd{50%{transform:translateY(-3px)}}
   @media print{#ppTutor{display:none!important}}`;
 
   function build() {
@@ -42,7 +45,8 @@
     vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto'; vid.disablePictureInPicture = true;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Lewati ✕'; b.setAttribute('aria-label', 'Lewati video tutor');
     b.onclick = () => stop();
-    box.append(vid, b); document.body.appendChild(box);
+    const sn = document.createElement('span'); sn.className = 'snd'; sn.textContent = '🔊 Ketuk layar untuk suara';
+    box.append(vid, b, sn); document.body.appendChild(box);
     vid.addEventListener('ended', next);
     vid.addEventListener('error', () => { try { console.warn('PPTutor: video gagal dimuat →', vid.currentSrc || vid.src); } catch (e) { } next(); });
     vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } setTimeout(prefetch, 1200); });
@@ -51,12 +55,12 @@
     /* Peramban melarang suara otomatis sebelum pengguna menyentuh layar. Kalau klip pembuka tadi terpaksa diputar TANPA suara,
        maka pada sentuhan pertama klip diulang dari awal dengan suara, supaya penjelasan guru tetap terdengar. */
     const unlock = () => {
-      if (!needUnmute) return; needUnmute = false; vid.muted = false;
+      if (!needUnmute) return; needUnmute = false; vid.muted = false; hint(false);
       const idle = () => !document.querySelector('#modal:not([hidden])');
       if (cur === 'splash') setTimeout(() => { if (cur === 'splash' && state() === 'splash' && idle()) { stop(); start('splash'); } }, 120);
       else if (!vid.paused) duck(true);
     };
-    ['pointerdown', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, unlock, { passive: true }));
+    ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'touchend', 'click'].forEach(e => document.addEventListener(e, unlock, { passive: true, capture: true }));
   }
 
 
@@ -149,10 +153,12 @@
     } catch (e) { }
   }
 
+  function hint(on) { if (box) box.classList.toggle('mute', !!on); }
   function play() {
     const g = gen; vid.muted = false;
     const p = vid.play();
-    if (p && p.catch) p.catch(() => { if (g !== gen) return; vid.muted = true; needUnmute = true; vid.play().catch(() => { }); });
+    if (p && p.catch) p.catch(() => { if (g !== gen) return; vid.muted = true; needUnmute = true; hint(true); vid.play().catch(() => { }); });
+    else hint(false);
   }
   function next() {
     while (queue.length) {
@@ -165,7 +171,7 @@
   function stop() {
     gen++; queue = [];
     if (!box) return;
-    box.classList.remove('on'); duck(false);
+    box.classList.remove('on', 'mute'); duck(false);
     try { vid.pause(); } catch (e) { }
   }
   function start(name) {
