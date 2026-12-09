@@ -6,16 +6,17 @@
    URUTAN VIDEO:
      tutor1 lalu tutor2 (berurutan)  → layar pembuka (splash)
      tutor3                          → jendela "Masuk sebagai… Guru / Siswa"
-     SISWA (profil siswa)            → tutor8 (Lengkapi Data Diri, selalu pertama), lalu tutor4, 5, 6, lalu tutor7 (Kode Ruangan)
-     GURU  (profil guru)             → tutor4, 5, 6, lalu tutor7 (Kode Ruangan)
+     SISWA (profil siswa)            → tutor8 (Lengkapi Data Diri) → tutor5 (pilih server) → tutor7 (Kode Ruangan) → tutor6 (Simpan & Lanjutkan)
+     GURU  (profil guru)             → tutor4 (isi data diri) → tutor5 → tutor7 → tutor6
+   tutor4 khusus guru (isinya sama dengan tutor8 yang khusus siswa).
    tutor7 & tutor8 berukuran penuh (karakter + papan info), jadi lebih besar dan tanpa semak penutup kaki.
    Ubah FLOW di bawah bila ingin mengatur ulang.
-   Tiap kelompok diputar sekali per pemuatan halaman. Tombol "Lewati" tersedia.
+   Video diputar ulang setiap kali pengguna masuk/kembali ke layar tersebut (mis. lewat tombol Kembali). Tombol "Lewati" tersedia.
    ========================================================= */
 (function () {
   'use strict';
   const BASE = 'assets/video/tutor/';
-  const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 4, 5, 6, 7], 'profil-guru': [4, 5, 6, 7] };
+  const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 5, 7, 6], 'profil-guru': [4, 5, 7, 6] };
   const WIDE = { 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
@@ -142,9 +143,9 @@
     try { vid.pause(); } catch (e) { }
   }
   function start(name) {
-    if (!alphaOk || !FLOW[name] || played[name]) return;
+    if (!alphaOk || !FLOW[name]) return;
     build(); if (!FLOW[name].some(n => place(n))) return;            // tidak ada tempat kosong → jangan tampil
-    played[name] = true; gen++;
+    gen++;
     queue = FLOW[name].slice(); next();
   }
 
