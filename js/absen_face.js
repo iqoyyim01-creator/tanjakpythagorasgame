@@ -298,5 +298,11 @@
     };
   }
 
-  window.PPAbsenFace = { mount };
+  /* Panaskan pustaka + model sejak menu Absen dibuka (guru masih memilih kartu), jadi Face Scan langsung siap saat diklik. */
+  const warm = () => { try { loadLib().catch(() => { }); } catch (e) { } };
+  try {
+    new MutationObserver(() => { if (document.body.dataset.screen === 'absen') setTimeout(warm, 400); })
+      .observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+  } catch (e) { }
+  window.PPAbsenFace = { mount, warm };
 })();

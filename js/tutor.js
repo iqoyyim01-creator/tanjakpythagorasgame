@@ -12,17 +12,12 @@
    tutor3, tutor4, tutor7, tutor8 berukuran penuh (karakter + papan info + kaki utuh): lebih besar, tanpa penutup kaki.
    Ubah FLOW di bawah bila ingin mengatur ulang.
    Video diputar ulang setiap kali pengguna masuk/kembali ke layar tersebut (mis. lewat tombol Kembali). Tombol "Lewati" tersedia.
-
-   FOOT: video biasa (tutor1, 2, 5, 6) punya semak penutup kaki di bagian bawah bingkai.
-   FOOT memotong bagian bawah itu (pecahan tinggi video). Naikkan bila masih ada hijau, turunkan bila badan terpotong
-   terlalu banyak. Isi 0 untuk tidak memotong.
    ========================================================= */
 (function () {
   'use strict';
   const BASE = 'assets/video/tutor/';
   const FLOW = { splash: [1, 2], role: [3], 'profil-siswa': [8, 5, 7, 6], 'profil-guru': [4, 5, 7, 6] };
   const WIDE = { 3: 1, 4: 1, 7: 1, 8: 1 }, RATIO_WIDE = 960 / 544;   // video berukuran penuh: karakter + papan info
-  const FOOT = 0.10;                                                  // bagian bawah video biasa yang dibuang (semak penutup kaki)
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
   let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, curN = 1, deb = 0, last = null;
@@ -50,10 +45,17 @@
     box.append(vid, b); document.body.appendChild(box);
     vid.addEventListener('ended', next);
     vid.addEventListener('error', () => { try { console.warn('PPTutor: video gagal dimuat →', vid.currentSrc || vid.src); } catch (e) { } next(); });
-    vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } });
+    vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } setTimeout(prefetch, 1200); });
     vid.addEventListener('pause', () => duck(false));
     document.addEventListener('visibilitychange', () => { if (document.hidden) vid.pause(); else if (box.classList.contains('on')) vid.play().catch(() => { }); });
-    const unlock = () => { if (needUnmute && vid && !vid.paused) { vid.muted = false; needUnmute = false; duck(true); } };
+    /* Peramban melarang suara otomatis sebelum pengguna menyentuh layar. Kalau klip pembuka tadi terpaksa diputar TANPA suara,
+       maka pada sentuhan pertama klip diulang dari awal dengan suara, supaya penjelasan guru tetap terdengar. */
+    const unlock = () => {
+      if (!needUnmute) return; needUnmute = false; vid.muted = false;
+      const idle = () => !document.querySelector('#modal:not([hidden])');
+      if (cur === 'splash') setTimeout(() => { if (cur === 'splash' && state() === 'splash' && idle()) { stop(); start('splash'); } }, 120);
+      else if (!vid.paused) duck(true);
+    };
     ['pointerdown', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, unlock, { passive: true }));
   }
 
@@ -78,7 +80,18 @@
   function place(n) {
     if (!box) return false;
     const wide = !!WIDE[n], ratio = wide ? RATIO_WIDE : 16 / 9;
-    const W = window.innerWidth, H = window.innerHeight, ob = obstacles(W, H), G = 6;
+    const W = window.innerWidth, H = window.innerHeight;
+    /* LAYAR PEMBUKA: posisi SELALU sama — berdiri di tanah, mentok kiri-bawah. Tidak menghindari rintangan,
+       karena teks sapaan ("Selamat datang kembali…") dan bilah status bisa muncul/hilang dan dulu membuat video naik & terpotong.
+       Video tidak bisa diklik (pointer-events:none), jadi aman menimpa dekorasi. */
+    if (cur === 'splash' && !wide) {
+      const w = Math.round(Math.max(190, Math.min(0.26 * W, 0.46 * H, 360))), h = w / ratio;
+      box.style.setProperty('--w', w + 'px'); box.style.width = w + 'px'; box.style.aspectRatio = String(ratio); box.classList.remove('wide');
+      box.style.left = '0px'; box.style.top = Math.round(H - h) + 'px';
+      const bt = box.querySelector('button'); if (bt) { bt.style.left = Math.round(0.61 * w) + 'px'; bt.style.top = '6px'; }
+      return true;
+    }
+    const ob = obstacles(W, H), G = 6;
     const wMax = wide ? Math.max(220, Math.min(0.36 * W, 0.62 * H * ratio, 520)) : Math.max(190, Math.min(0.26 * W, 0.46 * H, 360));
     for (let w = wMax; w >= (wide ? 200 : 130); w *= 0.88) {
       const h = w / ratio, zl = wide ? 0 : 0.22 * w, zr = wide ? w : 0.70 * w;   // zona uji: video penuh = seluruh kotak; video biasa = tempat karakter berdiri
@@ -101,10 +114,7 @@
       if (best) {
         box.style.setProperty('--w', Math.round(w) + 'px');
         box.style.width = Math.round(w) + 'px'; box.style.aspectRatio = String(ratio); box.classList.toggle('wide', wide);
-        /* video biasa: potong semak di bawah (clip-path), lalu turunkan kotak sebesar potongan itu
-           supaya batas potongan tepat di garis tanah (tepi bawah layar atau tepi atas tombol di bawahnya) */
-        box.style.left = Math.round(best.x) + 'px'; box.style.top = Math.round(best.y + (wide ? 0 : FOOT * h)) + 'px';
-        if (vid) vid.style.clipPath = wide || !FOOT ? '' : 'inset(0 0 ' + (FOOT * 100) + '% 0)';
+        box.style.left = Math.round(best.x) + 'px'; box.style.top = Math.round(best.y) + 'px';
         const bt = box.querySelector('button');
         if (bt) {
           if (wide) { bt.style.left = '6px'; bt.style.top = '-30px'; }
@@ -114,6 +124,15 @@
       }
     }
     return false;
+  }
+
+  /* Pramuat semua video tutor di latar belakang (satu per satu, setelah video pertama jalan) lewat fetch biasa,
+     supaya tersimpan di cache (service worker) → klip berikutnya langsung main tanpa menunggu unduhan, dan tetap ada saat offline. */
+  let prefetched = false;
+  function prefetch() {
+    if (prefetched) return; prefetched = true;
+    try { if (navigator.connection && navigator.connection.saveData) return; } catch (e) { }
+    (async () => { for (let n = 1; n <= 8; n++) { try { const r = await fetch(src(n)); await r.arrayBuffer(); } catch (e) { } } })();
   }
 
   /* kecilkan musik latar selama guru bicara (memakai mekanisme duck yang sama dengan PPVideo) */
@@ -173,7 +192,7 @@
     if (s === 'splash' && prev === 'role') return;   // jendela dibatalkan: jangan ulang video pembuka
     start(s);
   }
-  function schedule() { clearTimeout(deb); deb = setTimeout(check, 150); }
+  function schedule() { clearTimeout(deb); deb = setTimeout(check, 80); }
 
   function init() {
     const mo = new MutationObserver(schedule);
