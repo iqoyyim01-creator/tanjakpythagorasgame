@@ -5,7 +5,7 @@
 
    URUTAN VIDEO (sesuai urutan unggah):
      tutor1 lalu tutor2 (berurutan) → layar pembuka (splash)
-     tutor2, tutor3 → jendela "Masuk sebagai… Guru / Siswa"
+     tutor3 → jendela "Masuk sebagai… Guru / Siswa"
      tutor4, tutor5, tutor6 → halaman isi nama / pendaftaran (profil siswa & guru)
    Ubah FLOW di bawah bila ingin mengatur ulang.
    Tiap kelompok diputar sekali per pemuatan halaman. Tombol "Lewati" tersedia.
@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   const BASE = 'assets/video/tutor/';
-  const FLOW = { splash: [1, 2], role: [2, 3], profil: [4, 5, 6] };
+  const FLOW = { splash: [1, 2], role: [3], profil: [4, 5, 6] };
   const src = n => BASE + 'tutor' + n + '.webm';
   const played = {};
   let box, vid, cur = null, queue = [], gen = 0, needUnmute = false, alphaChecked = false, alphaOk = true, deb = 0, last = null;
