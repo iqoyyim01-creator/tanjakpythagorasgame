@@ -51,7 +51,9 @@
     function wizard() {
       const d = S().data, c = Object.assign({}, DEF, d.jelajahCfg || {});
       if (c.src === 'upload' && !avail(c).upload) c.src = 'auto';
-      let step = 1, dir = 1; const bio = { name: d.name || '', kelas: d.kelas || '', avatar: d.avatar || PP.AVORDER[0] };
+      const isG = !!(PP.isTeacher && PP.isTeacher());           // guru memilih karakter guru, siswa memilih karakter siswa (aturan sama dengan Lemari Gaya)
+      let step = 1, dir = 1; const bio = { name: d.name || '', kelas: d.kelas || '',
+        avatar: isG ? ((PP.AV_GURU && PP.AV_GURU[d.avatar]) ? d.avatar : PP.GURU_ORDER[0]) : (PP.AV[d.avatar] ? d.avatar : PP.AVORDER[0]) };
       host.classList.add('js-on');
       const KEL = (window.PPAbsen && PPAbsen.KELAS) || [];
       const steps = () => `<ol class="fx-steps" aria-label="Langkah persiapan"><li class="${step > 1 ? 'is-done' : 'is-active'}"><span class="n">1</span>Biodata</li><li class="${step > 2 ? 'is-done' : step === 2 ? 'is-active' : ''}"><span class="n">2</span>Pilih soal</li><li class="${step === 3 ? 'is-active' : ''}"><span class="n">3</span>Mulai</li></ol>`;
@@ -68,14 +70,15 @@
         return `<p class="small" style="margin:2px 0 6px">Data ini tersimpan di perangkatmu dan terisi otomatis lain kali.</p>
         <div class="js-form" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)"><label class="fx-field">Nama<input id="jsN" maxlength="40" autocomplete="name" value="${esc(bio.name)}"></label>
         <label class="fx-field">Kelas<select id="jsK"><option value="">Pilih kelas</option>${KEL.map(k => `<option value="${k}" ${bio.kelas === k ? 'selected' : ''}>${k.slice(0, 1)} ${k.slice(1)}</option>`).join('')}${bio.kelas && KEL.indexOf(bio.kelas) < 0 ? `<option selected>${esc(bio.kelas)}</option>` : ''}</select></label></div>
-        <div class="js-avs" role="radiogroup" aria-label="Pilih avatar">${PP.AVORDER.map(k => `<label class="av ${bio.avatar === k ? 'on' : ''}"><input type="radio" name="jsAv" value="${k}" ${bio.avatar === k ? 'checked' : ''}><span class="av-pic">${PP.img(PP.AV[k].idle)}</span><span class="av-nm">${PP.AV[k].name}</span></label>`).join('')}</div>
+        <div id="jsAvCard"></div>
         <p class="small" id="jsE" role="alert" style="color:#b3261e;margin:2px 0" hidden></p>
         <div class="row end"><button class="btn green" id="jsNext" ${bioOk() ? '' : 'aria-disabled="true"'}>Lanjut ▶</button></div>`;
       }
       function w1() {
         const n = host.querySelector('#jsN'), k = host.querySelector('#jsK'), e = host.querySelector('#jsE');
         n.oninput = () => { bio.name = n.value; }; k.onchange = () => { bio.kelas = k.value; };
-        PP.$$('input[name=jsAv]', host).forEach(r => r.onchange = () => { bio.avatar = r.value; PP.$$('.av', host).forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); });
+        const avHost = host.querySelector('#jsAvCard');
+        if (avHost && window.PPCharPick) PPCharPick.mount(avHost, { kind: isG ? 'guru' : 'siswa', value: bio.avatar, label: isG ? 'Karakter guru' : 'Karakter kamu', onChange: k => { bio.avatar = k; } });
         host.querySelector('#jsNext').onclick = () => {
           if (!bioOk()) { e.hidden = false; e.textContent = bio.name.trim().length < 2 ? 'Nama belum diisi.' : 'Pilih kelas dulu.'; (bio.name.trim().length < 2 ? n : k).focus(); return; }
           d.name = bio.name.trim().slice(0, 40); d.kelas = bio.kelas; d.avatar = bio.avatar; S().save(); try { window.PPNet && PPNet.sync && PPNet.sync(); } catch (x) { } go(2);

@@ -177,35 +177,51 @@
     try { first && first.focus({ preventScroll: true }); } catch (e) { }
   }
 
-  /* ---------------- kartu di formulir ---------------- */
+  /* ---------------- kartu "Karakter: nama" + tombol (dipakai formulir profil dan persiapan Jelajah) ---------------- */
+  function mountCard(host, o) {
+    const T = table(o.kind);
+    host.classList.add('cp-card');
+    host.innerHTML = `<div class="cp-card-pic" role="presentation"></div>
+      <div class="cp-card-txt"><span class="cp-card-lbl">${o.label || 'Pilih karakter'}</span><b class="cp-card-name"></b></div>
+      <button type="button" class="btn cp-open"></button>`;
+    const pic = $('.cp-card-pic', host), nm = $('.cp-card-name', host), btn = $('.cp-open', host);
+    const paint = () => {
+      const k = o.get(), rec = T.map[k];
+      pic.innerHTML = rec ? img(rec.idle) : '<span class="cp-q">?</span>';
+      nm.textContent = rec ? rec.name : 'Belum dipilih'; nm.classList.toggle('none', !rec);
+      btn.textContent = rec ? 'Ganti Karakter' : 'Pilih Karakter';
+    };
+    const open = () => openPicker({ T, kind: o.kind, current: o.get(), opener: btn, onDone(k) { o.set(k); paint(); } });
+    btn.addEventListener('click', open); pic.addEventListener('click', open);
+    paint();
+    return { repaint: paint };
+  }
+
+  /* ---------------- formulir profil: ganti kotak karakter lama dengan kartu ---------------- */
   function enhance(root, kind) {
     const fs = $('fieldset.avs', root);
     if (!fs || fs.dataset.cp) return;
     const radios = $$('input[type=radio]', fs); if (!radios.length) return;
     fs.dataset.cp = '1';
-    const T = table(kind), legend = $('legend', fs);
-    const card = document.createElement('div'); card.className = 'cp-card';
-    card.innerHTML = `<div class="cp-card-pic" role="presentation"></div>
-      <div class="cp-card-txt"><span class="cp-card-lbl">${legend ? legend.innerHTML : 'Pilih karakter'}</span><b class="cp-card-name"></b></div>
-      <button type="button" class="btn cp-open"></button>`;
+    const legend = $('legend', fs), card = document.createElement('div');
     fs.parentNode.insertBefore(card, fs);
     fs.classList.add('cp-hide'); fs.setAttribute('aria-hidden', 'true'); radios.forEach(r => r.tabIndex = -1);
-    const pic = $('.cp-card-pic', card), nm = $('.cp-card-name', card), btn = $('.cp-open', card);
-    const cur = () => { const r = radios.find(x => x.checked); return r ? r.value : ''; };
-    const paint = () => {
-      const k = cur(), rec = T.map[k];
-      pic.innerHTML = rec ? img(rec.idle) : '<span class="cp-q">?</span>';
-      nm.textContent = rec ? rec.name : 'Belum dipilih'; nm.classList.toggle('none', !rec);
-      btn.textContent = rec ? 'Ganti Karakter' : 'Pilih Karakter';
-    };
-    const open = () => openPicker({
-      T, kind, current: cur(), opener: btn,
-      onDone(k) { const r = radios.find(x => x.value === k); if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } paint(); }
+    const api = mountCard(card, {
+      kind, label: legend ? legend.innerHTML : 'Pilih karakter',
+      get: () => { const r = radios.find(x => x.checked); return r ? r.value : ''; },
+      set: k => { const r = radios.find(x => x.value === k); if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } }
     });
-    btn.addEventListener('click', open); pic.addEventListener('click', open);
-    radios.forEach(r => r.addEventListener('change', paint));
-    paint();
+    radios.forEach(r => r.addEventListener('change', api.repaint));
   }
+
+  /* dipakai layar lain (mis. persiapan Jelajah): PPCharPick.mount(elemen, { kind:'siswa'|'guru', value, onChange(k) }) */
+  window.PPCharPick = {
+    mount(el, o) {
+      let v = o.value || '';
+      const api = mountCard(el, { kind: o.kind, label: o.label || 'Karakter kamu', get: () => v, set: k => { v = k; if (o.onChange) o.onChange(k); } });
+      return { get: () => v, set(k) { v = k; api.repaint(); } };
+    }
+  };
 
   function wrap(name, kind) {
     const f = PP.screens[name];
