@@ -32,9 +32,6 @@
   #ppTutor video{width:100%;height:100%;object-fit:contain;display:block;background:transparent;pointer-events:none}
   #ppTutor button{z-index:3;position:absolute;left:61%;top:6px;pointer-events:auto;border:0;border-radius:999px;padding:5px 12px;font:700 12px/1 Nunito,system-ui,sans-serif;color:#fff;background:rgba(40,28,16,.72);cursor:pointer}
   #ppTutor button:hover{background:rgba(40,28,16,.9)}
-  #ppTutor .snd{position:absolute;left:6px;top:-34px;pointer-events:none;border-radius:999px;padding:6px 12px;font:800 12px/1 Nunito,system-ui,sans-serif;color:#4a2d0a;background:#ffd84d;box-shadow:0 2px 0 #b8860b,0 4px 10px rgba(0,0,0,.25);white-space:nowrap;display:none;animation:ppSnd 1.1s ease-in-out infinite}
-  #ppTutor.mute .snd{display:block}
-  @keyframes ppSnd{50%{transform:translateY(-3px)}}
   @media print{#ppTutor{display:none!important}}`;
 
   function build() {
@@ -45,22 +42,14 @@
     vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto'; vid.disablePictureInPicture = true;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Lewati ✕'; b.setAttribute('aria-label', 'Lewati video tutor');
     b.onclick = () => stop();
-    const sn = document.createElement('span'); sn.className = 'snd'; sn.textContent = '🔊 Ketuk layar untuk suara';
-    box.append(vid, b, sn); document.body.appendChild(box);
+    box.append(vid, b); document.body.appendChild(box);
     vid.addEventListener('ended', next);
     vid.addEventListener('error', () => { try { console.warn('PPTutor: video gagal dimuat →', vid.currentSrc || vid.src); } catch (e) { } next(); });
-    vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } setTimeout(prefetch, 1200); });
+    vid.addEventListener('playing', () => { duck(!vid.muted); if (!alphaChecked) { alphaChecked = true; setTimeout(testAlpha, 300); } });
     vid.addEventListener('pause', () => duck(false));
     document.addEventListener('visibilitychange', () => { if (document.hidden) vid.pause(); else if (box.classList.contains('on')) vid.play().catch(() => { }); });
-    /* Peramban melarang suara otomatis sebelum pengguna menyentuh layar. Kalau klip pembuka tadi terpaksa diputar TANPA suara,
-       maka pada sentuhan pertama klip diulang dari awal dengan suara, supaya penjelasan guru tetap terdengar. */
-    const unlock = () => {
-      if (!needUnmute) return; needUnmute = false; vid.muted = false; hint(false);
-      const idle = () => !document.querySelector('#modal:not([hidden])');
-      if (cur === 'splash') setTimeout(() => { if (cur === 'splash' && state() === 'splash' && idle()) { stop(); start('splash'); } }, 120);
-      else if (!vid.paused) duck(true);
-    };
-    ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'touchend', 'click'].forEach(e => document.addEventListener(e, unlock, { passive: true, capture: true }));
+    const unlock = () => { if (needUnmute && vid && !vid.paused) { vid.muted = false; needUnmute = false; duck(true); } };
+    ['pointerdown', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, unlock, { passive: true }));
   }
 
 
@@ -84,18 +73,7 @@
   function place(n) {
     if (!box) return false;
     const wide = !!WIDE[n], ratio = wide ? RATIO_WIDE : 16 / 9;
-    const W = window.innerWidth, H = window.innerHeight;
-    /* LAYAR PEMBUKA: posisi SELALU sama — berdiri di tanah, mentok kiri-bawah. Tidak menghindari rintangan,
-       karena teks sapaan ("Selamat datang kembali…") dan bilah status bisa muncul/hilang dan dulu membuat video naik & terpotong.
-       Video tidak bisa diklik (pointer-events:none), jadi aman menimpa dekorasi. */
-    if (cur === 'splash' && !wide) {
-      const w = Math.round(Math.max(190, Math.min(0.26 * W, 0.46 * H, 360))), h = w / ratio;
-      box.style.setProperty('--w', w + 'px'); box.style.width = w + 'px'; box.style.aspectRatio = String(ratio); box.classList.remove('wide');
-      box.style.left = '0px'; box.style.top = Math.round(H - h) + 'px';
-      const bt = box.querySelector('button'); if (bt) { bt.style.left = Math.round(0.61 * w) + 'px'; bt.style.top = '6px'; }
-      return true;
-    }
-    const ob = obstacles(W, H), G = 6;
+    const W = window.innerWidth, H = window.innerHeight, ob = obstacles(W, H), G = 6;
     const wMax = wide ? Math.max(220, Math.min(0.36 * W, 0.62 * H * ratio, 520)) : Math.max(190, Math.min(0.26 * W, 0.46 * H, 360));
     for (let w = wMax; w >= (wide ? 200 : 130); w *= 0.88) {
       const h = w / ratio, zl = wide ? 0 : 0.22 * w, zr = wide ? w : 0.70 * w;   // zona uji: video penuh = seluruh kotak; video biasa = tempat karakter berdiri
@@ -130,15 +108,6 @@
     return false;
   }
 
-  /* Pramuat semua video tutor di latar belakang (satu per satu, setelah video pertama jalan) lewat fetch biasa,
-     supaya tersimpan di cache (service worker) → klip berikutnya langsung main tanpa menunggu unduhan, dan tetap ada saat offline. */
-  let prefetched = false;
-  function prefetch() {
-    if (prefetched) return; prefetched = true;
-    try { if (navigator.connection && navigator.connection.saveData) return; } catch (e) { }
-    (async () => { for (let n = 1; n <= 8; n++) { try { const r = await fetch(src(n)); await r.arrayBuffer(); } catch (e) { } } })();
-  }
-
   /* kecilkan musik latar selama guru bicara (memakai mekanisme duck yang sama dengan PPVideo) */
   function duck(on) { try { const A = window.PPAudio; if (A) { A.duck = on ? 0.25 : 1; A.emit && A.emit(); } } catch (e) { } }
 
@@ -153,12 +122,10 @@
     } catch (e) { }
   }
 
-  function hint(on) { if (box) box.classList.toggle('mute', !!on); }
   function play() {
     const g = gen; vid.muted = false;
     const p = vid.play();
-    if (p && p.catch) p.catch(() => { if (g !== gen) return; vid.muted = true; needUnmute = true; hint(true); vid.play().catch(() => { }); });
-    else hint(false);
+    if (p && p.catch) p.catch(() => { if (g !== gen) return; vid.muted = true; needUnmute = true; vid.play().catch(() => { }); });
   }
   function next() {
     while (queue.length) {
@@ -171,7 +138,7 @@
   function stop() {
     gen++; queue = [];
     if (!box) return;
-    box.classList.remove('on', 'mute'); duck(false);
+    box.classList.remove('on'); duck(false);
     try { vid.pause(); } catch (e) { }
   }
   function start(name) {
@@ -190,6 +157,7 @@
     return null;
   }
   function check() {
+    if (window.PPLoadActive) return;            // layar loading masih tampil: tunggu event 'pp-ready'
     const s = state();
     if (s === cur) return;
     const prev = cur; cur = s;
@@ -198,7 +166,7 @@
     if (s === 'splash' && prev === 'role') return;   // jendela dibatalkan: jangan ulang video pembuka
     start(s);
   }
-  function schedule() { clearTimeout(deb); deb = setTimeout(check, 80); }
+  function schedule() { clearTimeout(deb); deb = setTimeout(check, 150); }
 
   function init() {
     const mo = new MutationObserver(schedule);
@@ -206,6 +174,7 @@
     const m = document.getElementById('modal');
     if (m) mo.observe(m, { childList: true, attributes: true, attributeFilter: ['hidden'] });
     let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (box && box.classList.contains('on') && !place(curN)) stop(); }, 200); });
+    document.addEventListener('pp-ready', () => { cur = null; schedule(); });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
