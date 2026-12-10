@@ -11,7 +11,7 @@
    - Pesan {type:'CACHE_ALL', urls:[...]} dari halaman = unduh semua aset untuk offline.
    Naikkan VERSION setiap kali kode/aset berubah agar cache lama diganti.
    ========================================================= */
-const VERSION = 'pp-v99';
+const VERSION = 'pp-v97';
 /* Gudang unduhan offline (gambar, suara, video, PDF, pustaka, huruf). TIDAK dihapus saat VERSION naik,
    jadi siswa tidak perlu mengunduh ulang setiap kali aplikasi diperbarui. */
 const MEDIA = 'pp-media';
@@ -27,16 +27,33 @@ function CORE_LIST() {
 }
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
-    let list = CORE.slice(), refresh = [];
-    try { const r = await fetch('pp-assets.json', { cache: 'no-store' }); const j = await r.json(); list = (j.core || list).concat('pp-assets.json'); refresh = j.refresh || []; } catch (x) { }
+    let list = CORE.slice();
+    try { const r = await fetch('pp-assets.json', { cache: 'no-store' }); const j = await r.json(); list = (j.core || list).concat('pp-assets.json'); } catch (x) { }
     await Promise.allSettled(list.map(async u => (await storeFor(u)).add(new Request(u, { cache: 'reload' }))));
-    /* Gambar/suara/video yang DIGANTI dengan nama berkas yang sama: buang salinan lama di gudang media lalu unduh versi baru.
-       Daftarnya ada di pp-assets.json → "refresh". Tambahkan nama berkas ke daftar itu + naikkan VERSION setiap mengganti aset. */
-    const media = await caches.open(MEDIA);
-    await Promise.allSettled(refresh.map(async u => { await media.delete(u, OPT); await media.add(new Request(u, { cache: 'reload' })); }));
     self.skipWaiting();
   })());
 });
+/* Perbarui salinan media yang sudah diganti di server (nama file sama, isi baru).
+   Salinan di gudang 'pp-media' dibandingkan dengan ukuran di pp-assets.json: bila beda, salinan lama
+   dibuang sehingga diunduh ulang saat dibutuhkan. Dijalankan setiap kali service worker baru aktif. */
+async function refreshStale() {
+  try {
+    const r = await fetch('pp-assets.json', { cache: 'no-store' }); if (!r.ok) return;
+    const j = await r.json(), want = {};
+    (j.assets || []).concat(j.bgm || []).forEach(a => { want[new URL(encodeURI(a[0]), location.href).href] = a[1]; });
+    const c = await caches.open(MEDIA);
+    for (const req of await c.keys()) {
+      const need = want[req.url]; if (!need) continue;
+      const res = await c.match(req); if (!res) continue;
+      let have = res.headers.get('content-encoding') ? 0 : (+res.headers.get('content-length') || 0);
+      if (!have && need < 800000) have = (await res.clone().blob()).size;      // berkas kecil: ukur isinya langsung
+      if (have && have !== need) {
+        await c.delete(req);
+        try { const r2 = await fetch(req.url, { cache: 'reload' }); if (r2.ok && r2.status === 200) await c.put(req.url, r2); } catch (x) { }   // ambil yang baru langsung (lewati cache browser)
+      }
+    }
+  } catch (x) { }
+}
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const media = await caches.open(MEDIA);
@@ -47,6 +64,7 @@ self.addEventListener('activate', e => {
       await caches.delete(k);
     }
     await self.clients.claim();
+    await refreshStale();
   })());
 });
 const isFont = u => /fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
