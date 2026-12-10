@@ -144,7 +144,9 @@
     .ks-sel{max-width:none}
   }
   @media (max-height:520px) and (min-aspect-ratio:3/2){.hub-btn{min-height:90px}.hub-d{display:none}}
+  @media (max-width:640px){.k3-view{height:62vh;min-height:300px}}
   @media (min-width:1400px){
+    .k3-view{height:min(72vh,900px)}.pp-st.k3.wrap.narrow{max-width:min(1500px,96vw)}
     .pp-st.wrap.narrow{max-width:min(1280px,94vw)}.pp-st .panel{font-size:1.3rem}.pp-st .h-title{font-size:2.1rem}
     .pp-st .btn{min-height:62px;font-size:1.25rem;padding:8px 22px}.pp-st .rt-chip{min-height:58px;font-size:1.1rem;padding:8px 18px}
     .pp-st .rt-card input,.pp-st .rt-card select,.pp-st .rt-in{min-height:58px;font-size:1.15rem}
@@ -162,6 +164,10 @@
   .scan-bar{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:12px 14px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .scan-btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 18px;border-radius:14px;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:800;cursor:pointer}
   .scan-btn:active{transform:translateY(2px)}.scan-go{background:#2e8b3a;border-color:#7ed36b}
+  .k3-view{position:relative;width:100%;height:min(66vh,760px);min-height:320px;border-radius:16px;overflow:hidden;background:#111;border:3px solid #4a2a1d}.k3-view iframe{position:absolute;inset:0;width:100%;height:100%;border:0}.pp-st.k3.wrap.narrow{max-width:min(1000px,96vw)}
+  .scan-as{position:absolute;inset:0;width:100%;height:100%;border:0;background:#111}
+  .scan-ov [hidden]{display:none!important}.scan-ov.ar .scan-bar{display:none}.scan-ov.ar .scan-top{padding-top:6px;padding-bottom:6px}
+  .scan-ar{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}.scan-arm{margin:2px 0 8px;font-weight:700;line-height:1.35}
   @media (max-width:640px){.scan-row .scan-btn,.scan-bar .scan-btn{flex:1 1 44%}}
   @media (min-width:1400px){.scan-btn{min-height:68px;font-size:1.3rem;padding:0 28px}.scan-top b{font-size:1.8rem}.scan-msg{font-size:1.3rem}.scan-txt{font-size:1.4rem}}
   `;
@@ -760,6 +766,8 @@
      SCAN QR (kamera): tombol 📷 di bilah atas, membuka pemindai layar penuh.
      Memakai BarcodeDetector bawaan browser bila ada; bila tidak, memuat js/jsqr.js (hanya saat pertama kali dibutuhkan).
      Cadangan bila kamera tidak bisa dipakai: pilih/ambil foto kode QR.
+     Hasil scan: tautan (buka), teks (salin / cari di web), atau OBJEK 3D (AR) bila isinya  pp3d:nama  atau tautan .glb.
+     Model 3D: berkas GLB di folder assets/3d/ (nama.glb). Pustaka 3D js/ar3d-lib.js dimuat otomatis saat dibutuhkan.
      ===================================================== */
   const SCAN_JSQR = 'js/jsqr.js';
   let scanJsP = null, scanCv = null;
@@ -771,11 +779,19 @@
     s.onerror = () => { scanJsP = null; rej(new Error('nodecoder')); };
     document.head.appendChild(s);
   }));
-  const scanDetector = (() => { try { return ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null; } catch (e) { return null; } })();
-  let scanDet = scanDetector;
+  const SCAN_FMT = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'codabar', 'data_matrix', 'aztec', 'pdf417'];
+  let scanDetP = null;
+  const scanGetDet = () => scanDetP || (scanDetP = (async () => {
+    try {
+      if (!('BarcodeDetector' in window)) return null;
+      let f = SCAN_FMT; try { const s = await window.BarcodeDetector.getSupportedFormats(); f = SCAN_FMT.filter(x => s.indexOf(x) >= 0); } catch (e) { }
+      return f.length ? new window.BarcodeDetector({ formats: f }) : null;
+    } catch (e) { return null; }
+  })());
   const scanBytes = b => { const u = Uint8Array.from(b); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) { try { return new TextDecoder('windows-1252').decode(u); } catch (e2) { return String.fromCharCode.apply(null, u); } } };
   const scanDecode = async (src, maxSide) => {
-    if (scanDet) { try { const r = await scanDet.detect(src); if (r && r.length) return String(r[0].rawValue || ''); return ''; } catch (e) { scanDet = null; } }
+    const det = await scanGetDet();
+    if (det) { try { const r = await det.detect(src); if (r && r.length) return String(r[0].rawValue || ''); return ''; } catch (e) { scanDetP = Promise.resolve(null); } }
     const J = await scanLoadJs();
     const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height; if (!sw || !sh) return '';
     const k = Math.min(1, (maxSide || 640) / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
@@ -786,45 +802,187 @@
   };
   const scanUrl = t => { try { const u = new URL(String(t).trim()); return /^https?:$/.test(u.protocol) ? u : null; } catch (e) { return null; } };
 
+
+  /* ---------- objek 3D (AR): GLB biasa, berkompresi Draco, atau Meshopt (pustaka js/ar3d-lib.js, decoder Draco di js/draco/) ---------- */
+  const AR_LIB = 'js/ar3d-lib.js', AR_DIR = 'assets/3d/';
+  let arLibP = null;
+  const arLoadLib = () => (window.PPTHREE && window.PPTHREE.GLTFLoader) ? Promise.resolve() : (arLibP = arLibP || new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = AR_LIB;
+    s.onload = () => (window.PPTHREE && window.PPTHREE.GLTFLoader) ? res() : rej(new Error('nolib'));
+    s.onerror = () => { arLibP = null; rej(new Error('nolib')); };
+    document.head.appendChild(s);
+  }));
+  const arRef = (name, glb, title) => ({ name, glb: glb || (AR_DIR + name + '.glb'), usdz: (glb || (AR_DIR + name + '.glb')).replace(/\.(glb|gltf)$/i, '.usdz'), title: title || name.replace(/[-_]+/g, ' ') });
+  const scanModelRef = t => {
+    t = String(t || '').trim();
+    const m = t.match(/^pp3d:([A-Za-z0-9_-]{1,60})$/i); if (m) return arRef(m[1]);
+    const u = scanUrl(t); if (!u) return null;
+    const q = u.searchParams.get('ar') || (u.hash.match(/^#ar=([A-Za-z0-9_-]{1,60})$/) || [])[1];
+    if (q && /^[A-Za-z0-9_-]{1,60}$/.test(q) && u.origin === location.origin) return arRef(q);
+    if (/\.(glb|gltf)$/i.test(u.pathname)) { let nm = u.pathname.split('/').pop(); try { nm = decodeURIComponent(nm); } catch (e) { } return arRef(nm.replace(/\.(glb|gltf)$/i, ''), u.href); }
+    return null;
+  };
+
+  /* ---------- registri karakter 3D (assets/3d/index.json) dan viewer Assemblr ---------- */
+  const AS_EMBED = 'https://viewer-edu.assemblrworld.com/Embed/', AS_PAGE = 'https://edu.assemblrworld.com/creation/';
+  const AS_ALLOW = 'camera; gyroscope; accelerometer; magnetometer; xr-spatial-tracking; fullscreen';
+  const AS_DEF = { karakter: [{ nama: 'careful-goose', judul: 'Careful Goose (Assemblr)', assemblr: '-baRnR87qXuC9QHH5QmG' }], alias: { ue76JYB: '-baRnR87qXuC9QHH5QmG' } };
+  let regP = null;
+  const regLoad = () => regP || (regP = (async () => {
+    let j = null; try { const r = await fetch('assets/3d/index.json', { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch (e) { }
+    const list = [], seen = {}, alias = Object.assign({}, AS_DEF.alias, (j && j.alias && typeof j.alias === 'object') ? j.alias : {});
+    const push = x => {
+      const nm = String((x && x.nama) || '').trim(); if (!/^[A-Za-z0-9_-]{1,60}$/.test(nm) || seen[nm.toLowerCase()]) return;
+      const as = String(x.assemblr || ''), glb = String(x.glb || ''), ttl = String(x.judul || '').trim() || nm.replace(/[-_]+/g, ' ');
+      if (/^[A-Za-z0-9_-]{6,60}$/.test(as)) { seen[nm.toLowerCase()] = 1; list.push({ kind: 'as', name: nm, id: as, title: ttl }); }
+      else if (/^(assets\/3d\/[\w.\/-]+|https:\/\/[^\s"'<>]+)\.(glb|gltf)$/i.test(glb)) { seen[nm.toLowerCase()] = 1; list.push(Object.assign(arRef(nm, glb, ttl), { kind: 'glb' })); }
+    };
+    ((j && Array.isArray(j.karakter)) ? j.karakter : []).forEach(push); AS_DEF.karakter.forEach(push);
+    return { list, alias };
+  })());
+  const asId = t => {
+    const u = scanUrl(t); if (!u) return null; const h = u.hostname.toLowerCase(); let m;
+    if (h === 'viewer-edu.assemblrworld.com' && (m = u.pathname.match(/^\/Embed\/([A-Za-z0-9_-]{6,60})\/?$/i))) return m[1];
+    if (/(^|\.)assemblrworld\.com$/.test(h) && (m = u.pathname.match(/\/creation\/([A-Za-z0-9_-]{6,60})\/?$/i))) return m[1];
+    if (h === 'asblr.com' || h === 'www.asblr.com') { const c = u.pathname.replace(/^\/+|\/+$/g, ''); return /^[A-Za-z0-9]{3,20}$/.test(c) ? { short: c } : null; }
+    return null;
+  };
+  const scanResolve = async t => {
+    t = String(t || '').trim(); const reg = await regLoad(), named = id => reg.list.filter(x => x.kind === 'as' && x.id === id)[0];
+    const a = asId(t);
+    if (a) { const id = typeof a === 'string' ? a : (reg.alias[a.short] || null); if (id && /^[A-Za-z0-9_-]{6,60}$/.test(id)) { const n = named(id); return { kind: 'as', id, name: id, title: n ? n.title : 'Karakter 3D (Assemblr)' }; } return null; }
+    const m = t.match(/^pp3d:([A-Za-z0-9_-]{1,60})$/i);
+    if (m) { const e = reg.list.filter(x => x.name.toLowerCase() === m[1].toLowerCase())[0]; return e || Object.assign(arRef(m[1]), { kind: 'glb' }); }
+    const r = scanModelRef(t); return r ? Object.assign(r, { kind: 'glb' }) : null;
+  };
+  const asShow = ref => {
+    arDispose(); scanStopStream(); const ov = Scan.el; if (!ov) return; ov.classList.add('ar'); Scan.found = true; Scan.asId = ref.id;
+    const v = scanQ('#scVideo'); if (v) v.hidden = true; const f = scanQ('#scFrame'); if (f) f.style.display = 'none'; const sm = scanQ('#scMsg'); if (sm) sm.hidden = true; const res = scanQ('#scRes'); if (res) res.hidden = true;
+    const fr = document.createElement('iframe'); fr.id = 'scAs'; fr.className = 'scan-as'; fr.src = AS_EMBED + ref.id; fr.title = ref.title; fr.setAttribute('allow', AS_ALLOW); fr.setAttribute('allowfullscreen', ''); fr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); scanQ('.scan-stage').appendChild(fr);
+    const P = scanQ('#scArP'); if (!P) return; P.hidden = false; scanQ('#scArT').textContent = '🧊 ' + ref.title; arMsg('Karakter dari Assemblr. Geser untuk memutar. Tombol AR di dalam tampilan akan memakai kamera.');
+    ['ar-spin', 'ar-reset', 'ar-room'].forEach(k => { const b = scanQ('[data-sc="' + k + '"]'); if (b) b.hidden = true; }); const ao = scanQ('[data-sc="as-open"]'); if (ao) ao.hidden = false;
+  };
+  const Ar = { on: false, r: null, scene: null, cam: null, root: null, mixer: null, clock: null, raf: 0, spin: true, ref: null, yaw: 0.5, pitch: 0.12, zoom: 1, dist: 5, R: 1.7, ptr: {}, pd: 0, h: null };
+  const arMsg = (t, err) => { const m = scanQ('#scArMsg'); if (m) { m.textContent = t || ''; m.style.color = err ? '#ffb4a8' : '#fff'; } };
+  const arSize = () => {
+    const st = scanQ('.scan-stage'); if (!st || !Ar.r) return;
+    const w = Math.max(1, st.clientWidth), h = Math.max(1, st.clientHeight), T = window.PPTHREE;
+    Ar.r.setSize(w, h, false); Ar.cam.aspect = w / h; Ar.cam.updateProjectionMatrix();
+    const vf = Ar.cam.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * Ar.cam.aspect);
+    Ar.dist = Math.max(Ar.R / Math.sin(vf / 2), Ar.R / Math.sin(hf / 2)) * 1.0;
+  };
+  const arLoop = () => {
+    if (!Ar.on) return;
+    const dt = Ar.clock.getDelta(); if (Ar.mixer) Ar.mixer.update(dt);
+    if (Ar.root) { if (Ar.spin) Ar.yaw += dt * 0.6; Ar.root.rotation.y = Ar.yaw; Ar.root.rotation.x = Ar.pitch; }
+    Ar.cam.position.set(0, 0, Ar.dist / Ar.zoom); Ar.r.render(Ar.scene, Ar.cam); Ar.raf = scanRaf(arLoop);
+  };
+  const arDispose = () => {
+    scanCaf(Ar.raf);
+    const c = scanQ('#scAr');
+    if (c && Ar.h) { c.removeEventListener('pointerdown', Ar.h.d); c.removeEventListener('pointermove', Ar.h.m); c.removeEventListener('pointerup', Ar.h.u); c.removeEventListener('pointercancel', Ar.h.u); c.removeEventListener('wheel', Ar.h.w); c.removeEventListener('dblclick', Ar.h.x); }
+    window.removeEventListener('resize', arSize); try { if (Ar.dr) Ar.dr.dispose(); } catch (e) { } Ar.dr = null;
+    try { if (Ar.scene) Ar.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(m => { Object.keys(m).forEach(k => { if (m[k] && m[k].isTexture) m[k].dispose(); }); m.dispose(); }); }); if (Ar.r) Ar.r.dispose(); } catch (e) { }
+    Ar.on = false; Ar.r = Ar.scene = Ar.cam = Ar.root = Ar.mixer = Ar.h = null; Ar.ptr = {}; Ar.pd = 0; if (Scan.el) Scan.el.classList.remove('ar');
+    const as = scanQ('#scAs'); if (as) as.remove(); const sv = scanQ('#scVideo'); if (sv) sv.hidden = false; const ao = scanQ('[data-sc="as-open"]'); if (ao) ao.hidden = true; ['ar-spin', 'ar-reset'].forEach(k => { const b = scanQ('[data-sc="' + k + '"]'); if (b) b.hidden = false; });
+    if (c) c.hidden = true; const p = scanQ('#scArP'); if (p) p.hidden = true; const f = scanQ('#scFrame'); if (f) f.style.display = ''; const m = scanQ('#scMsg'); if (m) m.hidden = false;
+  };
+  const arCanRoom = async ref => {
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return location.protocol === 'https:';
+    if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { try { const r = await fetch(ref.usdz, { method: 'HEAD' }); return r.ok; } catch (e) { return false; } }
+    return false;
+  };
+  const arRoom = () => {
+    const ref = Ar.ref; if (!ref) return; const ua = navigator.userAgent || '', file = new URL(ref.glb, location.href).href;
+    if (/Android/i.test(ua)) {
+      const q = new URLSearchParams({ file, mode: 'ar_preferred', title: ref.title });
+      location.href = 'intent://arvr.google.com/scene-viewer/1.0?' + q.toString() + '#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end;';
+    } else {
+      const a = document.createElement('a'); a.rel = 'ar'; a.href = new URL(ref.usdz, location.href).href; a.appendChild(document.createElement('img')); a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500);
+    }
+  };
+  const arShow = async ref => {
+    Scan.found = true; scanCaf(Scan.raf); arDispose(); if (Scan.el) Scan.el.classList.add('ar');
+    const res = scanQ('#scRes'); if (res) res.hidden = true; const f = scanQ('#scFrame'); if (f) f.style.display = 'none'; const sm = scanQ('#scMsg'); if (sm) sm.hidden = true;
+    const P = scanQ('#scArP'); if (!P) return; P.hidden = false; scanQ('#scArT').textContent = '🧊 ' + ref.title; arMsg('Memuat objek 3D…');
+    const room = scanQ('[data-sc="ar-room"]'); if (room) room.hidden = true; const sp = scanQ('[data-sc="ar-spin"]'); if (sp) sp.textContent = '⏸ Putar otomatis'; Ar.spin = true; Ar.ref = ref; Ar.yaw = 0; Ar.pitch = 0.12; Ar.zoom = 1;
+    try { await arLoadLib(); } catch (e) { arMsg('Pustaka 3D belum lengkap: file js/ar3d-lib.js belum ada di situs.', true); return; }
+    if (!Scan.el) return;
+    const T = window.PPTHREE, c = scanQ('#scAr'); c.hidden = false;
+    let rd; try { rd = new T.WebGLRenderer({ canvas: c, alpha: true, antialias: true, powerPreference: 'low-power' }); } catch (e) { arMsg('Perangkat ini tidak mendukung tampilan 3D (WebGL).', true); return; }
+    rd.setClearColor(0x000000, 0); rd.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); if (T.sRGBEncoding) rd.outputEncoding = T.sRGBEncoding;
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(38, 1, 0.05, 100);
+    scene.add(new T.HemisphereLight(0xffffff, 0x8890a0, 1.7)); const dl = new T.DirectionalLight(0xffffff, 1.5); dl.position.set(2, 4, 3); scene.add(dl); const dl2 = new T.DirectionalLight(0xffffff, 0.7); dl2.position.set(-3, 1, -2); scene.add(dl2);
+    Ar.r = rd; Ar.scene = scene; Ar.cam = cam; Ar.clock = new T.Clock(); Ar.on = true; arSize(); window.addEventListener('resize', arSize);
+    const gl = new T.GLTFLoader(); if (T.DRACOLoader) { const dr = new T.DRACOLoader(); dr.setDecoderPath('js/draco/'); gl.setDRACOLoader(dr); Ar.dr = dr; } if (T.MeshoptDecoder) gl.setMeshoptDecoder(T.MeshoptDecoder);
+    gl.load(ref.glb, g => {
+      if (!Ar.on) return;
+      const m = g.scene, holder = new T.Group(); holder.add(m);
+      let box = new T.Box3().setFromObject(m), sz = box.getSize(new T.Vector3()); m.scale.multiplyScalar(2.2 / Math.max(sz.x, sz.y, sz.z, 0.0001));
+      box = new T.Box3().setFromObject(m); const ct = box.getCenter(new T.Vector3()); m.position.sub(ct); sz = box.getSize(new T.Vector3());
+      const sh = document.createElement('canvas'); sh.width = sh.height = 64; const sx = sh.getContext('2d'), gr = sx.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
+      const disc = new T.Mesh(new T.CircleGeometry(Math.max(sz.x, sz.z) * 0.7, 32), new T.MeshBasicMaterial({ map: new T.CanvasTexture(sh), transparent: true, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.y = -sz.y / 2 - 0.01; holder.add(disc);
+      Ar.R = new T.Box3().setFromObject(m).getBoundingSphere(new T.Sphere()).radius * 1.02; Ar.root = holder; scene.add(holder); arSize();
+      if (g.animations && g.animations.length) { Ar.mixer = new T.AnimationMixer(m); Ar.mixer.clipAction(g.animations[0]).play(); }
+      arMsg('Geser untuk memutar, cubit untuk zoom.'); arCanRoom(ref).then(ok => { const b = scanQ('[data-sc="ar-room"]'); if (b && Ar.on) b.hidden = !ok; });
+    }, null, () => arMsg('Model "' + ref.name + '" tidak bisa dimuat. Pastikan berkas ' + ref.glb + ' sudah diunggah ke repo dan berformat GLB. Model berkompresi Draco butuh folder js/draco/.', true));
+    const h = {
+      d: e => { c.setPointerCapture && c.setPointerCapture(e.pointerId); Ar.ptr[e.pointerId] = [e.clientX, e.clientY]; Ar.spin = false; const sp2 = scanQ('[data-sc="ar-spin"]'); if (sp2) sp2.textContent = '▶ Putar otomatis'; const ks = Object.keys(Ar.ptr); if (ks.length === 2) Ar.pd = Math.hypot(Ar.ptr[ks[0]][0] - Ar.ptr[ks[1]][0], Ar.ptr[ks[0]][1] - Ar.ptr[ks[1]][1]); },
+      m: e => { const p = Ar.ptr[e.pointerId]; if (!p) return; const ks = Object.keys(Ar.ptr);
+        if (ks.length === 1) { Ar.yaw += (e.clientX - p[0]) * 0.012; Ar.pitch = Math.max(-0.7, Math.min(1.0, Ar.pitch + (e.clientY - p[1]) * 0.008)); }
+        Ar.ptr[e.pointerId] = [e.clientX, e.clientY];
+        if (ks.length === 2) { const a = Ar.ptr[ks[0]], b = Ar.ptr[ks[1]], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (Ar.pd > 0) Ar.zoom = Math.max(0.5, Math.min(4, Ar.zoom * d / Ar.pd)); Ar.pd = d; } },
+      u: e => { delete Ar.ptr[e.pointerId]; Ar.pd = 0; },
+      w: e => { e.preventDefault(); Ar.zoom = Math.max(0.5, Math.min(4, Ar.zoom * Math.exp(-e.deltaY * 0.0015))); },
+      x: () => { Ar.yaw = 0; Ar.pitch = 0.12; Ar.zoom = 1; }
+    };
+    Ar.h = h; c.addEventListener('pointerdown', h.d); c.addEventListener('pointermove', h.m); c.addEventListener('pointerup', h.u); c.addEventListener('pointercancel', h.u); c.addEventListener('wheel', h.w, { passive: false }); c.addEventListener('dblclick', h.x);
+    arLoop();
+  };
+
   const Scan = { el: null, stream: null, raf: 0, facing: 'environment', busy: false, last: 0, found: false, key: null };
   const scanQ = s => Scan.el && Scan.el.querySelector(s);
   const scanMsg = (t, err) => { const m = scanQ('#scMsg'); if (m) { m.textContent = t; m.style.background = err ? 'rgba(160,30,30,.9)' : 'rgba(0,0,0,.6)'; } };
   const scanStopStream = () => { try { if (Scan.stream) Scan.stream.getTracks().forEach(t => t.stop()); } catch (e) { } Scan.stream = null; const v = scanQ('#scVideo'); if (v) { try { v.pause(); } catch (e) { } v.srcObject = null; } };
   const scanClose = () => {
-    scanCaf(Scan.raf); scanStopStream();
+    scanCaf(Scan.raf); arDispose(); scanStopStream();
     if (Scan.key) { document.removeEventListener('keydown', Scan.key, true); Scan.key = null; }
     if (Scan.el) { Scan.el.remove(); Scan.el = null; }
     Scan.found = false; Scan.busy = false;
   };
-  const scanFound = txt => {
+  const scanFound = async txt => {
     Scan.found = true; scanCaf(Scan.raf); try { navigator.vibrate && navigator.vibrate(80); } catch (e) { }
+    let ref = null; try { ref = await scanResolve(txt); } catch (e) { }
+    if (!Scan.el) return;
+    if (ref) { Scan.text = String(txt); return ref.kind === 'as' ? asShow(ref) : arShow(ref); }
     const u = scanUrl(txt), same = u && u.origin === location.origin, f = scanQ('#scFrame'); if (f) f.style.borderColor = '#ffd34d';
     const res = scanQ('#scRes'); if (!res) return;
     res.hidden = false;
     res.innerHTML = '<p class="scan-lab">Hasil scan</p><div class="scan-txt" id="scTxt">' + esc(String(txt).slice(0, 600)) + '</div>' +
       (u && !same ? '<p class="scan-warn">Tautan ke situs lain. Buka hanya bila kamu percaya sumbernya.</p>' : '') +
       '<div class="scan-row">' + (u ? '<button type="button" class="scan-btn scan-go" data-sc="go">' + (same ? '➜ Buka di aplikasi' : '↗ Buka tautan') + '</button>' : '') +
-      '<button type="button" class="scan-btn" data-sc="copy">📋 Salin</button><button type="button" class="scan-btn" data-sc="again">🔁 Scan lagi</button></div>';
+      (!u && String(txt).length <= 200 ? '<button type="button" class="scan-btn" data-sc="web">🔎 Cari di web</button>' : '') + '<button type="button" class="scan-btn" data-sc="copy">📋 Salin</button><button type="button" class="scan-btn" data-sc="again">🔁 Scan lagi</button></div>';
     Scan.text = String(txt); const b = res.querySelector('button'); if (b) b.focus();
   };
   const scanLoop = async () => {
     const v = scanQ('#scVideo'); if (!Scan.el || !v || Scan.found) return;
     if (v.readyState >= 2 && !Scan.busy && Date.now() - Scan.last > 140) {
       Scan.busy = true; Scan.last = Date.now();
-      try { const t = await scanDecode(v, 640); if (t) { Scan.busy = false; return scanFound(t); } }
+      try { const t = await scanDecode(v, 640); if (t && !(Scan.ign && Scan.ign.t === t && Date.now() < Scan.ign.u)) { Scan.busy = false; return scanFound(t); } }
       catch (e) { if (String(e && e.message) === 'nodecoder') { Scan.busy = false; scanMsg('Pemindai belum lengkap: file js/jsqr.js belum ada di situs. Coba Chrome terbaru, atau unggah file itu ke repo.', true); return; } }
       Scan.busy = false;
     }
     Scan.raf = scanRaf(scanLoop);
   };
   const scanStart = async () => {
-    scanStopStream(); Scan.found = false; const res = scanQ('#scRes'); if (res) res.hidden = true; const f = scanQ('#scFrame'); if (f) f.style.borderColor = '#7ed36b';
+    arDispose(); scanStopStream(); Scan.found = false; const res = scanQ('#scRes'); if (res) res.hidden = true; const f = scanQ('#scFrame'); if (f) f.style.borderColor = '#7ed36b';
     const md = navigator.mediaDevices;
     if (!md || !md.getUserMedia) { scanMsg('Kamera tidak tersedia di tampilan ini (butuh https). Pakai tombol Pilih foto.', true); return; }
     scanMsg('Membuka kamera…');
     try {
       const st = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: Scan.facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-      if (!Scan.el) { st.getTracks().forEach(t => t.stop()); return; }
+      if (!Scan.el || Scan.found) { st.getTracks().forEach(t => t.stop()); return; }
       Scan.stream = st; const v = scanQ('#scVideo'); v.srcObject = st; v.setAttribute('playsinline', ''); v.muted = true;
       try { await v.play(); } catch (e) { }
       const tr = st.getVideoTracks()[0], cap = tr && tr.getCapabilities ? tr.getCapabilities() : null, tb = scanQ('[data-sc="torch"]'); if (tb) tb.hidden = !(cap && cap.torch);
@@ -845,7 +1003,12 @@
   };
   const scanAct = async a => {
     if (a === 'close') return scanClose();
-    if (a === 'retry' || a === 'again') { const rb = scanQ('[data-sc="retry"]'); if (rb) rb.hidden = true; return scanStart(); }
+    if (a === 'ar-spin') { Ar.spin = !Ar.spin; const b = scanQ('[data-sc="ar-spin"]'); if (b) b.textContent = Ar.spin ? '⏸ Putar otomatis' : '▶ Putar otomatis'; return; }
+    if (a === 'ar-reset') { Ar.yaw = 0; Ar.pitch = 0.12; Ar.zoom = 1; return; }
+    if (a === 'ar-room') return arRoom();
+    if (a === 'as-open') { if (Scan.asId) { try { window.open(AS_PAGE + Scan.asId, '_blank', 'noopener'); } catch (e) { } } return; }
+    if (a === 'web') { try { window.open('https://www.google.com/search?q=' + encodeURIComponent(Scan.text || ''), '_blank', 'noopener'); } catch (e) { } return; }
+    if (a === 'retry' || a === 'again') { if (a === 'again' && Scan.text) Scan.ign = { t: Scan.text, u: Date.now() + 2500 }; const rb = scanQ('[data-sc="retry"]'); if (rb) rb.hidden = true; return scanStart(); }
     if (a === 'flip') { Scan.facing = Scan.facing === 'environment' ? 'user' : 'environment'; return scanStart(); }
     if (a === 'torch') { try { const tr = Scan.stream && Scan.stream.getVideoTracks()[0]; Scan.torch = !Scan.torch; await tr.applyConstraints({ advanced: [{ torch: Scan.torch }] }); } catch (e) { scanMsg('Senter tidak didukung di perangkat ini.', true); } return; }
     if (a === 'copy') { try { await navigator.clipboard.writeText(Scan.text || ''); PP.ui.toast('Teks disalin.'); } catch (e) { const t = scanQ('#scTxt'); if (t) { const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } PP.ui.toast('Tekan lama teks untuk menyalin.'); } return; }
@@ -858,8 +1021,9 @@
     if (Scan.el) return;
     const el = document.createElement('div'); el.id = 'ppScan'; el.className = 'scan-ov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Pemindai QR');
     el.innerHTML = '<div class="scan-top"><b>📷 Scan QR</b><button type="button" class="scan-btn" data-sc="close">✕ Tutup</button></div>' +
-      '<div class="scan-stage"><video id="scVideo" playsinline muted autoplay></video><div id="scFrame" class="scan-frame"></div><div id="scMsg" class="scan-msg" aria-live="polite">Membuka kamera…</div></div>' +
+      '<div class="scan-stage"><video id="scVideo" playsinline muted autoplay></video><canvas id="scAr" class="scan-ar" hidden></canvas><div id="scFrame" class="scan-frame"></div><div id="scMsg" class="scan-msg" aria-live="polite">Membuka kamera…</div></div>' +
       '<div id="scRes" class="scan-res" hidden></div>' +
+      '<div id="scArP" class="scan-res" hidden><p class="scan-lab" id="scArT"></p><p id="scArMsg" class="scan-arm"></p><div class="scan-row"><button type="button" class="scan-btn" data-sc="ar-spin">⏸ Putar otomatis</button><button type="button" class="scan-btn" data-sc="ar-reset">🔍 Atur ulang</button><button type="button" class="scan-btn scan-go" data-sc="ar-room" hidden>📱 Lihat di ruangan (AR)</button><button type="button" class="scan-btn" data-sc="as-open" hidden>↗ Buka di Assemblr</button><button type="button" class="scan-btn" data-sc="again">🔁 Scan lagi</button></div></div>' +
       '<div class="scan-bar"><button type="button" class="scan-btn" data-sc="retry" hidden>↻ Coba lagi</button><button type="button" class="scan-btn" data-sc="flip">🔄 Ganti kamera</button><button type="button" class="scan-btn" data-sc="torch" hidden>🔦 Senter</button>' +
       '<label class="scan-btn" for="scFile">🖼 Pilih foto</label><input type="file" id="scFile" accept="image/*" capture="environment" hidden></div>';
     document.body.appendChild(el); Scan.el = el; Scan.torch = false;
@@ -869,7 +1033,8 @@
     const c = el.querySelector('[data-sc="close"]'); if (c) c.focus();
     scanStart();
   };
-  window.PPScan = { open: scanOpen, close: scanClose, decode: scanDecode };
+  const scanOpenRef = ref => { if (!Scan.el) scanOpen(); Scan.found = true; return ref.kind === 'as' ? asShow(ref) : arShow(ref); };
+  window.PPScan = { open: scanOpen, close: scanClose, decode: scanDecode, modelRef: scanModelRef, resolve: scanResolve, openRef: scanOpenRef, registry: regLoad, reset: () => { regP = null; } };
   const scanHud = () => {
     const h = document.getElementById('hud'); if (!h) return false; if (document.getElementById('hudScan')) return true;
     const b = document.createElement('button'); b.type = 'button'; b.id = 'hudScan'; b.className = 'hud-btn nosfx'; b.setAttribute('aria-label', 'Scan QR'); b.title = 'Scan QR';
@@ -878,6 +1043,38 @@
   };
   if (!scanHud()) document.addEventListener('DOMContentLoaded', scanHud);
   setTimeout(scanHud, 1500); setTimeout(scanHud, 4000);
+
+  /* =====================================================
+     LAYAR KARAKTER 3D: daftar dari assets/3d/index.json (Assemblr atau GLB), plus tombol scan QR
+     ===================================================== */
+  PP.screens.karakter3d = function () {
+    let root = null, list = [], cur = 0; const bag = [];
+    const $ = q => root && root.querySelector(q);
+    const draw = () => {
+      const box = $('#k3Box'); if (!box) return; const x = list[cur];
+      let h = '<div class="ab-head"><div><h2 class="h-title" style="margin:0">Karakter 3D</h2><p class="small" style="margin:0">Putar karakter 3D buatanmu, atau pindai QR untuk memunculkannya.</p></div></div>';
+      if (list.length > 1) h += '<div class="rt-chips" style="margin:8px 0">' + list.map((e, i) => '<button type="button" class="rt-chip" style="' + (i === cur ? 'background:#ffd34d' : '') + '" data-k3="pick|' + i + '">' + (e.kind === 'as' ? '🧊 ' : '📦 ') + esc(e.title) + '</button>').join('') + '</div>';
+      if (!x) h += '<p class="rt-note" style="margin:10px 0">Memuat daftar karakter…</p>';
+      else if (x.kind === 'as') h += '<div class="k3-view" style="margin-top:8px"><iframe title="' + esc(x.title) + '" src="' + AS_EMBED + esc(x.id) + '" allow="' + AS_ALLOW + '" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
+      else h += '<div class="rt-card" style="margin-top:8px"><b>🧊 ' + esc(x.title) + '</b><p class="small" style="margin:4px 0 8px">Model 3D (GLB). Tampil di atas kamera, bisa diputar dan di-zoom.</p><div class="rt-row"><button type="button" class="btn green" data-k3="glb|' + cur + '">🧊 Lihat 3D</button></div></div>';
+      h += '<div class="rt-row" style="margin-top:10px"><button type="button" class="btn green" data-k3="scan">📷 Scan QR karakter</button>' + (x && x.kind === 'as' ? '<button type="button" class="btn" data-k3="open">↗ Buka di Assemblr</button>' : '') + '</div>';
+      box.innerHTML = h;
+    };
+    return {
+      html: '<div class="wrap narrow pp-st k3"><div class="panel fill pad rt scrollbox" id="k3Box"></div></div>',
+      unmount() { unlisten(bag); root = null; },
+      mount(r) {
+        root = r; setTitle('Karakter 3D'); window.PPScan && window.PPScan.reset(); draw();
+        listen(bag, r, 'click', e => {
+          const b = e.target.closest('[data-k3]'); if (!b) return; const p = b.dataset.k3.split('|'), a = p[0];
+          if (a === 'pick') { cur = +p[1] || 0; draw(); } else if (a === 'scan') window.PPScan.open();
+          else if (a === 'glb') window.PPScan.openRef(list[+p[1]]);
+          else if (a === 'open') { const x = list[cur]; if (x && x.kind === 'as') { try { window.open(AS_PAGE + x.id, '_blank', 'noopener'); } catch (er) { } } }
+        });
+        regLoad().then(g => { if (!root) return; list = g.list; cur = 0; draw(); });
+      }
+    };
+  };
 
   /* =====================================================
      LAYAR PILIHAN STASIUN: satu kartu di menu utama, tiga stasiun di dalamnya
@@ -912,6 +1109,7 @@
           g.insertAdjacentHTML('beforeend', '<button class="menu-card c8" data-go="' + go + '" style="--i:20"><span class="mc-ic"><span class="mc-plate" style="font-size:2.2rem">🔄</span></span><b>' + ttl + '</b><span class="mc-d">' + dsc + '</span></button>');
         }
         if (g && !t.content.querySelector('[data-go="stasiun_hub"]')) g.insertAdjacentHTML('beforeend', '<button class="menu-card c8" data-go="stasiun_hub" style="--i:21"><span class="mc-ic"><span class="mc-plate" style="font-size:2.2rem">🧭</span></span><b>Stasiun 1 · 2 · 3</b><span class="mc-d">Misi mandiri, puzzle, dan LKPD Detektif.</span></button>');
+        if (g && !t.content.querySelector('[data-go="karakter3d"]')) g.insertAdjacentHTML('beforeend', '<button class="menu-card c8" data-go="karakter3d" style="--i:22"><span class="mc-ic"><span class="mc-plate" style="font-size:2.2rem">🧊</span></span><b>Karakter 3D</b><span class="mc-d">Karakter 3D dan scan QR.</span></button>');
         r.html = t.innerHTML;
       } catch (e) { console.warn('[rotasi]', e); }
       return r;
