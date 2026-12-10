@@ -1,0 +1,11 @@
+{
+  "karakter": [
+    { "nama": "careful-goose", "judul": "Careful Goose (Assemblr)", "assemblr": "-baRnR87qXuC9QHH5QmG" },
+    { "nama": "segitiga-ar", "judul": "Segitiga AR", "glb": "assets/3d/segitiga_AR.glb" },
+    { "nama": "segitiga-polos-ar", "judul": "Segitiga Polos AR", "glb": "assets/3d/Segitiga_polos_AR.glb" },
+    { "nama": "rumus-pythagoras-ar", "judul": "Rumus Pythagoras AR", "glb": "assets/3d/Rumus_Pythagoras_AR.glb" },
+    { "nama": "bendera-seimbang", "judul": "Bendera Seimbang", "glb": "assets/3d/bendera-seimbang-compressed.glb" },
+    { "nama": "tiang-seimbang", "judul": "Tiang Seimbang", "glb": "assets/3d/tiang-seimbang-compressed.glb" }
+  ],
+  "alias": { "ue76JYB": "-baRnR87qXuC9QHH5QmG" }
+}
